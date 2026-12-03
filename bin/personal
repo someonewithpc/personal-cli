@@ -102,7 +102,7 @@ def line(i):
     if i.get("ref"):
         bits.append(i["ref"])
     bits.append(i["title"])
-    extra = [x for x in (i["area"], i.get("theme"), i.get("prs") and "for " + " ".join(f"#{p}" for p in i["prs"]), {"hidden": "off the map", "always": "always on the map"}.get(i.get("map")), i["host"], i["due"] and f"due {i['due']}") if x]
+    extra = [x for x in (i["area"], i.get("prs") and "for " + " ".join(f"#{p}" for p in i["prs"]), {"hidden": "off the map", "always": "always on the map"}.get(i.get("map")), i["host"], i["due"] and f"due {i['due']}") if x]
     if extra:
         bits.append("· " + ", ".join(extra))
     out = " ".join(bits)
@@ -126,7 +126,7 @@ def show(i):
 
 def fields(args):
     out = {}
-    for key in ("title", "notes", "area", "theme", "host", "due", "url", "state", "move"):
+    for key in ("title", "notes", "area", "host", "due", "url", "state", "move"):
         v = getattr(args, key, None)
         if v is not None:
             out[key] = v
@@ -170,22 +170,24 @@ def all_items():
     return call("GET", "/api/items?all=1")
 
 
-def theme_hints(theme, area, title, items, skip=None):
-    """Lines saying where a theme sits among the PR map's groups, and which ones it may have meant.
+def area_hints(area, title, items, skip=None):
+    """Lines saying where an area sits among those in use, and which ones it may have meant.
 
-    Each level is matched against existing group names, with typos allowed (OCTT finds CAD/OCCT)
+    Each level is matched against existing area names, with typos allowed (OCTT finds CAD/OCCT)
     and words inside a name (PSR finds Kernel/amdgpu/VRR and PSR). Words in the title that name
-    a group elsewhere are reported too, so Sashiko work themed plain Tools points at Tools/Sashiko.
-    Title words only count when they are a group's whole name: drm in a subject isn't DRM client.
+    an area elsewhere are reported too, so Sashiko work filed under plain Tools points at
+    Tools/Sashiko. Title words only count when they are an area's whole name: drm in a subject
+    isn't DRM client.
     """
-    prs = [i for i in items if i["kind"] == "pr" and i.get("theme") and i["id"] != skip]
     paths = set()
-    for i in prs:
-        bits = i["theme"].split("/")
+    for i in items:
+        if i["id"] == skip or not i["area"]:
+            continue
+        bits = i["area"].split("/")
         paths.update("/".join(bits[: n + 1]) for n in range(len(bits)))
     if not paths:
         return []
-    parts = theme.split("/") if theme else []
+    parts = area.split("/") if area else []
     mine = {"/".join(parts[: n + 1]) for n in range(len(parts))}
 
     def named(word):
@@ -198,14 +200,14 @@ def theme_hints(theme, area, title, items, skip=None):
         return out
 
     out, meant = [], set()
-    if theme and theme not in paths:
+    if area and area not in paths:
         known = max((m for m in mine if m in paths), key=len, default=None)
         if known is None:
-            out.append(f"personal: no PR has a theme under {parts[0]!r}, so {theme!r} starts a new top-level group on the PR map")
+            out.append(f"personal: no item has an area under {parts[0]!r}, so {area!r} starts a new top-level area")
             out.append("  Top levels in use: " + ", ".join(sorted(p for p in paths if "/" not in p)))
         else:
             kids = sorted(p.rsplit("/", 1)[-1] for p in paths if p.startswith(known + "/") and p.count("/") == known.count("/") + 1)
-            out.append(f"personal: {theme!r} starts a new group under {known!r}" + (f", which has {', '.join(kids)}" if kids else ""))
+            out.append(f"personal: {area!r} starts a new area under {known!r}" + (f", which has {', '.join(kids)}" if kids else ""))
         for part in parts:
             meant |= named(part)
     if title:
@@ -214,11 +216,7 @@ def theme_hints(theme, area, title, items, skip=None):
                 meant |= {p for p in paths - mine if p.rsplit("/", 1)[-1].lower() == word.lower()}
     meant = {p for p in meant if not any(q != p and q.startswith(p + "/") and q in meant for q in meant) or p.count("/") == 0}
     if meant:
-        out.append(("personal: did you mean " if out else f"personal: theme {theme or '(none)'!r} is set, but there are groups that fit: ") + " or ".join(sorted(meant)) + "?")
-    if area and theme:
-        used = sorted({i["theme"] for i in prs if i["area"] == area} - {theme})
-        if used and theme not in {i["theme"] for i in prs if i["area"] == area}:
-            out.append(f"  Other PRs in area {area!r} use: " + ", ".join(used))
+        out.append(("personal: did you mean " if out else f"personal: area {area or '(none)'!r} is set, but there are areas that fit: ") + " or ".join(sorted(meant)) + "?")
     return out
 
 
@@ -269,16 +267,9 @@ def similar(new, items):
 
 
 def placement_hints(new, matches):
-    """Areas and themes the similar items sit in that new doesn't."""
-    out = []
+    """Areas the similar items sit in that new doesn't."""
     areas = sorted({i["area"] for _, i, _ in matches if i["area"] and i["area"] != new["area"]})
-    if areas:
-        out.append("  Similar items are in area " + " or ".join(areas) + f", not {new['area'] or 'no area'!r}")
-    if new["kind"] == "pr":
-        themes = sorted({i["theme"] for _, i, _ in matches if i.get("theme") and i["theme"] != new.get("theme")})
-        if themes:
-            out.append("  Similar PRs have theme " + " or ".join(themes) + f", not {new.get('theme') or 'none'!r}")
-    return out
+    return ["  Similar items are in area " + " or ".join(areas) + f", not {new['area'] or 'no area'!r}"] if areas else []
 
 
 def warn(lines):
@@ -294,23 +285,23 @@ def cmd_add(args):
     item = call("POST", "/api/items", data)
     emit(args, item, lambda i: print(line(i)))
     items = all_items()
-    hints = theme_hints(args.theme, args.area, args.title, items, skip=item["id"]) if data["kind"] == "pr" else []
-    if data["kind"] == "pr" and not args.theme:
-        hints.append(f"personal: #{item['id']} has no theme, so the PR map puts it under No theme. Set one with --theme")
+    hints = area_hints(args.area, args.title, items, skip=item["id"]) if data["kind"] == "pr" or args.area else []
+    if data["kind"] == "pr" and not args.area:
+        hints.append(f"personal: #{item['id']} has no area, so the PR map puts it under No area. Set one with --area")
     matches = similar(item, items)
     if matches:
-        hints.append(f"personal: #{item['id']} may duplicate or belong next to these. Check them, merge duplicates and fix its area or theme:")
+        hints.append(f"personal: #{item['id']} may duplicate or belong next to these. Check them, merge duplicates and fix its area:")
         hints += [f"  {line(i)}\n       {why}" for _, i, why in matches]
         hints += placement_hints(item, matches)
     warn(hints)
 
 
 def cmd_set(args):
-    cur = call("GET", item_path(args.id)) if args.theme or args.kind == "pr" else None
-    if args.kind == "pr" and not args.theme and not cur.get("theme"):
-        sys.exit(f"personal: #{cur['id']} has no theme, so the PR map would put it under No theme. Pass --theme with --kind pr")
-    if args.theme:
-        warn(theme_hints(args.theme, args.area or cur["area"], args.title or cur["title"], all_items(), skip=cur["id"]))
+    cur = call("GET", item_path(args.id)) if args.area or args.kind == "pr" else None
+    if args.kind == "pr" and not args.area and not cur["area"]:
+        sys.exit(f"personal: #{cur['id']} has no area, so the PR map would put it under No area. Pass --area with --kind pr")
+    if args.area:
+        warn(area_hints(args.area, args.title or cur["title"], all_items(), skip=cur["id"]))
     data = fields(args)
     if args.kind:
         data["kind"] = args.kind
@@ -471,8 +462,7 @@ def main():
         if title:
             sp.add_argument("--title")
         sp.add_argument("--notes")
-        sp.add_argument("--area")
-        sp.add_argument("--theme", help="where it sits on the PR map: an existing path like CAD/OCCT/Booleans or Kernel/amdgpu/eDP; empty to clear")
+        sp.add_argument("--area", help="a path like CAD/OCCT/Booleans or Kernel/amdgpu/eDP. The To do list and the PR map both group by it")
         sp.add_argument("--map", choices=["auto", "always", "hidden"], help="whether it shows on the PR map. auto shows PRs, and open to-dos that aren't part of a PR. always keeps a to-do there once it's done")
         sp.add_argument("--prs", metavar="PRS", help="the PRs a to-do is part of, as ids, refs or URLs split by spaces or commas. It replaces the list, and none clears it")
         sp.add_argument("--host")
@@ -504,7 +494,7 @@ def main():
     s.add_argument("id")
     s.add_argument("--state")
     s.add_argument("--move", choices=["me", "them", ""])
-    s.add_argument("--kind", choices=["todo", "pr"], help="turn a to-do into a PR or back, keeping its number. Needs --theme if the item has none")
+    s.add_argument("--kind", choices=["todo", "pr"], help="turn a to-do into a PR or back, keeping its number. Needs --area if the item has none")
     s.add_argument("--log", help="also add this line to the history")
     item_fields(s)
     s.set_defaults(fn=cmd_set)

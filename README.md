@@ -41,12 +41,12 @@ The token stays out of the Nix store, so put it in place yourself.
 personal ls --mine                       # what needs me
 personal ls --kind pr --area Fingerprint
 personal show voxtype#903                # by id, ref or URL
-personal add "Measure VRR on vs off" --area "VRR and PSR" --host helium
+personal add "Measure VRR on vs off" --area "Kernel/amdgpu/VRR and PSR" --host helium
 personal add "drm: fix" --pr --notes "Branch foo, waiting on Sashiko"
 personal set 43 --state unsent           # reviewed, ready to send
 personal add "Fix the thing" --url https://github.com/o/r/pull/1 --move them
 personal set 42 --notes "..." --log "Rebased onto 7.3"
-personal set 42 --theme Kernel/amdgpu/eDP # where it sits on the PR map
+personal set 42 --area Kernel/amdgpu/eDP  # where it sits on the list and the PR map
 personal set 42 --map hidden             # keep it off the PR map
 personal set 42 --map always             # keep a to-do on it once done
 personal set 42 --prs "51 hy3#344"       # a to-do for those PRs, which keeps it off the map
@@ -59,14 +59,15 @@ personal check                           # make the site poll now
 personal watch                           # poll freedesktop GitLab and sourceware from here
 ```
 
-A theme is a path of any depth, split on `/`. The site's PR map groups PRs by it, then by
-repository. Open to-dos show on it too, under their theme or else their area, unless they're part of a PR. `add` and `set` say when a theme starts a new group
-and suggest existing groups it may have meant: `OCTT` finds `CAD/OCCT`, `PSR` finds
-`Kernel/amdgpu/VRR and PSR`, and a title naming a group, like Sashiko, finds `Tools/Sashiko`.
+An area is a path of any depth, split on `/`. The To do list nests by it, and the site's PR
+map groups PRs by it, then by repository. Open to-dos show on the map too, unless they're part
+of a PR. `add` and `set` say when an area is new and suggest existing ones it may have meant:
+`OCTT` finds `CAD/OCCT`, `PSR` finds `Kernel/amdgpu/VRR and PSR`, and a title naming an area,
+like Sashiko, finds `Tools/Sashiko`.
 
 After `add`, it lists up to five items that may be the same work: ones sharing a commit hash,
 branch, worktree, URL or C/C++ name with the new item, or most of its title words. It also
-says which areas and themes those items use, when the new one differs. Read them, then merge
+says which areas those items use, when the new one differs. Read them, then merge
 a duplicate or move the new item.
 
 `--json` prints what the API returned. Every change is logged with who made it: the
